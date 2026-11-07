@@ -211,6 +211,17 @@ function hasExactLabel(labelAcl: NativePtr, lowLabelSidPtr: NativePtr): boolean 
 type LabelEdit = { kind: 'apply'; acl: NativePtr } | { kind: 'clear' } | { kind: 'keep' }
 
 /**
+ * LOCAL PATCH. False when `DSH_ACL_LABELS=off`: grants then add no Low
+ * mandatory label (the Windows zone logic treats Low-labelled files as
+ * Internet-zone) and the confined token stays at the caller's integrity level
+ * (see index.ts). Default (unset) is the upstream behaviour. Read per call, and
+ * inherited by the runner child through the environment.
+ */
+export function aclLabelsEnabled(): boolean {
+  return process.env.DSH_ACL_LABELS !== 'off'
+}
+
+/**
  * Shared tail of grantWrite and revokeWrite: merge `entries` into `oldAcl`
  * (null = no explicit DACL yet; SetEntriesInAclW builds one from scratch),
  * free the descriptor before applying the merged ACL, apply the merged DACL
@@ -383,9 +394,10 @@ export function grantWrite(
 ): void {
   withPathLock(api, path, () => {
     const { oldAcl, labelAcl, descriptor } = readCurrentSecurity(api, path)
-    if (oldAcl !== null && labelAcl !== null
+    const labels = aclLabelsEnabled()
+    if (oldAcl !== null && (labels ? labelAcl !== null : true)
       && hasExactGrant(oldAcl, sidPtr) && hasExactDeny(oldAcl, worldSidPtr)
-      && hasExactLabel(labelAcl, lowLabelSidPtr)) {
+      && (labels ? hasExactLabel(labelAcl as NativePtr, lowLabelSidPtr) : true)) {
       // The exact ACE, deny, and label stand: releasing the descriptor is the whole operation.
       if (descriptor !== null) {
         const freed = api.localFree(descriptor)
@@ -393,14 +405,16 @@ export function grantWrite(
       }
       return
     }
-    let label: NativePtr
-    try {
-      label = buildLowLabelAcl(api, lowLabelSidPtr)
-    } catch (error) {
-      // The read already owns a descriptor allocation; release it before the
-      // label failure propagates.
-      if (descriptor !== null) api.localFree(descriptor)
-      throw error
+    let labelEdit: LabelEdit = { kind: 'keep' }
+    if (labels) {
+      try {
+        labelEdit = { kind: 'apply', acl: buildLowLabelAcl(api, lowLabelSidPtr) }
+      } catch (error) {
+        // The read already owns a descriptor allocation; release it before the
+        // label failure propagates.
+        if (descriptor !== null) api.localFree(descriptor)
+        throw error
+      }
     }
     mergeAndApply(
       api, path,
@@ -408,7 +422,7 @@ export function grantWrite(
         buildExplicitAccess(worldSidPtr, abi.DENY_ACCESS, abi.FILE_DELETE_CHILD, abi.CONTAINER_INHERIT_ACE),
         buildExplicitAccess(sidPtr, abi.GRANT_ACCESS, abi.GRANT_MASK),
       ]),
-      oldAcl, { kind: 'apply', acl: label }, descriptor, 'grantWrite',
+      oldAcl, labelEdit, descriptor, 'grantWrite',
     )
   })
 }
@@ -440,7 +454,7 @@ export function revokeWrite(api: Win32Bindings, path: string, sidPtr: NativePtr)
     }
     mergeAndApply(
       api, path, buildExplicitAccess(sidPtr, abi.REVOKE_ACCESS, 0), oldAcl,
-      hasForeignGrant(oldAcl, sidPtr) ? { kind: 'keep' } : { kind: 'clear' },
+      !aclLabelsEnabled() || hasForeignGrant(oldAcl, sidPtr) ? { kind: 'keep' } : { kind: 'clear' },
       descriptor, 'revokeWrite',
     )
     return true

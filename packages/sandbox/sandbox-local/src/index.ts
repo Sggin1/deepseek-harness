@@ -37,8 +37,9 @@ import z from '@deepseek-ai/schemastery'
 import { SandboxProvider, SandboxUnavailableError, SandboxUnsupportedPolicyError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { AclWriteGrant, assertTempRootOutsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import { AclWriteGrant, aclLabelsEnabled, assertTempRootOutsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { aclWorkspacePermitted } from './acl-allowlist.ts'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -273,6 +274,8 @@ export class LocalSandboxProvider extends SandboxProvider {
    * dispose).
    */
   private readonly workspaceGrants = new Map<string, AclWriteGrant>()
+  /** LOCAL PATCH: unlisted workspaces already warned about (one log line each). */
+  private readonly unlistedWarned = new Set<string>()
   private readonly tempCapabilities = new Map<string, AclTempCapability>()
 
   constructor(ctx: Context, config: Config) {
@@ -371,12 +374,22 @@ export class LocalSandboxProvider extends SandboxProvider {
       throw new SandboxUnsupportedPolicyError('Windows ACL confinement does not support additional writable directories; remove the extra grants or use a supported host')
     }
     const sessionId = policy.sessionId
-    if (sessionId === undefined || policy.mode === 'read-only') {
+    // LOCAL PATCH: a workspace that is not on the opt-in allowlist gets no permission edits at all;
+    // its commands run read-only (a denied write can still be escalated through the approval prompt).
+    let mode = policy.mode
+    if (mode === 'workspace-write' && !aclWorkspacePermitted(policy.workspaceRoot)) {
+      if (!this.unlistedWarned.has(policy.workspaceRoot)) {
+        this.unlistedWarned.add(policy.workspaceRoot)
+        console.warn(`sandbox-local: ${policy.workspaceRoot} is not on the ACL allowlist (${process.env.DSH_ACL_ALLOWLIST}); its commands run read-only and no permissions are changed`)
+      }
+      mode = 'read-only'
+    }
+    if (sessionId === undefined || mode === 'read-only') {
       return [
         ...this.windowsAclRunnerInvocation(),
         '--workspace', policy.workspaceRoot,
         '--temp', tmpdir(),
-        '--mode', policy.mode,
+        '--mode', mode,
       ]
     }
     const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
@@ -387,6 +400,8 @@ export class LocalSandboxProvider extends SandboxProvider {
       '--mode', policy.mode,
       '--write-sid', workspaceWriteSid(policy.workspaceRoot),
       '--temp-write-sid', temp.writeSid,
+      // LOCAL PATCH: the runner does not inherit this process's environment, so the setting travels in argv.
+      ...aclLabelsEnabled() ? [] : ['--no-low-integrity'],
     ]
   }
 
