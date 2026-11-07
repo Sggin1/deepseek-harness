@@ -5,6 +5,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
+import { win32 } from 'node:path'
+import { SessionFolderGrants } from './session-grants.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
@@ -146,6 +149,33 @@ export interface ApprovalRequest extends ApprovalRequestEvent {
    * immediately and a late answer from a still-pending answerer is discarded.
    */
   readonly signal?: AbortSignal
+  /**
+   * LOCAL PATCH. The exact local file a path-scoped tool is about to mutate,
+   * supplied by the tool itself. Absent for anything that cannot name one (shell
+   * commands), which therefore always prompt.
+   */
+  readonly target?: { readonly kind: 'fs-path'; readonly path: string }
+}
+
+/** LOCAL PATCH: append one diagnostic line to the file named by DSH_GRANT_DEBUG (no-op when unset). */
+function grantDebug(message: string): void {
+  const file = process.env.DSH_GRANT_DEBUG
+  if (file === undefined || file === '') return
+  try {
+    appendFileSync(file, `${new Date().toISOString()} ${message}\n`)
+  } catch {
+    // diagnostics must never affect an approval
+  }
+}
+
+/** LOCAL PATCH: the slice of the commands registry this service uses (kept structural: no package dependency). */
+interface CommandsLike {
+  register(definition: {
+    name: string
+    description: string
+    input?: { hint: string }
+    handler: (invocation: { agent: Agent; rawInput: string }) => { kind: 'success'; text?: string } | { kind: 'error'; text: string }
+  }): () => void
 }
 
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -173,6 +203,9 @@ export class ApprovalService extends Service {
 
   private approvalProjectionHandle!: ProjectionHandle<ApprovalState>
 
+  /** LOCAL PATCH: per-session folder grants (memory only; see session-grants.ts). */
+  private readonly sessionGrants = new SessionFolderGrants()
+
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'approval')
   }
@@ -181,6 +214,60 @@ export class ApprovalService extends Service {
     this.approvalProjectionHandle = await this.ctx.sessionProjections.register(approvalStateDefinition)
     // Registration can finish after an unload has started. Do not add effects then.
     if (this.ctx.fiber.uid === null) return
+
+    // LOCAL PATCH: human-only slash commands that create, list and clear folder grants.
+    // `commands` is optional here, so a composition without a command registry still works.
+    await this.ctx.inject(['commands'] as never, (scope: Context) => {
+      const commands = (scope as unknown as { commands: CommandsLike }).commands
+      const grants = this.sessionGrants
+      const text = (kind: 'success' | 'error', value: string) => ({ kind, text: value }) as { kind: 'success'; text: string } | { kind: 'error'; text: string }
+      const grantFolder = (agent: Agent, folder: string, source: string) => {
+        const result = grants.grant(agent.session, folder)
+        if (!result.ok) return text('error', result.reason)
+        this.ctx.logger.info(`approval: session folder grant (${source}): ${result.folder}`)
+        return text('success', `Writes by the file tools (write, edit) under ${result.folder} no longer ask for the rest of this session. Shell commands still ask. Ends when DSH restarts.`)
+      }
+      scope.effect(() => commands.register({
+        name: 'allow-session',
+        description: 'Allow the folder of the last file approval for the rest of this session',
+        input: { hint: '[call id]' },
+        handler: ({ agent, rawInput }) => {
+          const file = grants.fileFor(agent.session, rawInput.trim() || undefined)
+          grantDebug(`/allow-session raw=${JSON.stringify(rawInput)} -> file=${file ?? '(none remembered)'}`)
+          if (file === undefined) return text('error', 'No recent file write/edit approval to take a folder from. Use /allow-folder <path>.')
+          const result = grantFolder(agent, win32.dirname(file), 'allow-session')
+          grantDebug(`/allow-session result=${result.kind}: ${result.text}`)
+          return result
+        },
+      }), 'approval: /allow-session')
+      scope.effect(() => commands.register({
+        name: 'allow-folder',
+        description: 'Allow file writes/edits under a folder for the rest of this session',
+        input: { hint: '<folder>' },
+        handler: ({ agent, rawInput }) => {
+          const folder = rawInput.trim().replace(/^"(.*)"$/, '$1')
+          if (folder === '') return text('error', 'Usage: /allow-folder <folder>')
+          return grantFolder(agent, folder, 'allow-folder')
+        },
+      }), 'approval: /allow-folder')
+      scope.effect(() => commands.register({
+        name: 'session-grants',
+        description: 'List the folders allowed for this session',
+        handler: ({ agent }) => {
+          const folders = grants.list(agent.session)
+          return text('success', folders.length === 0 ? 'No folders are allowed for this session.' : `Allowed for this session (file write/edit):\n${folders.join('\n')}`)
+        },
+      }), 'approval: /session-grants')
+      scope.effect(() => commands.register({
+        name: 'revoke-session-grants',
+        description: 'Remove every folder allowed for this session',
+        handler: ({ agent }) => {
+          const count = grants.clear(agent.session)
+          this.ctx.logger.info(`approval: session folder grants revoked (${count})`)
+          return text('success', `Removed ${count} folder grant(s).`)
+        },
+      }), 'approval: /revoke-session-grants')
+    })
 
     const effective = (agent: Agent): ApprovalPolicy => this.effectivePolicy(agent.session)
 
@@ -248,6 +335,9 @@ export class ApprovalService extends Service {
         + 'Ask from inside the turn that needs the decision.',
       )
     }
+    // LOCAL PATCH: remember the file so a human /allow-session (or the prompt's session button) can grant its folder.
+    grantDebug(`request tool=${req.toolName} call=${String(req.callId)} target=${req.target?.path ?? '(none)'} reason=${(req.reason ?? '').slice(0, 120)}`)
+    if (req.target?.kind === 'fs-path') this.sessionGrants.remember(session, req.callId, req.target.path)
     const id = ApprovalRequestId(randomUUID())
     session.append('approval/asked', {
       id,
@@ -299,6 +389,16 @@ export class ApprovalService extends Service {
     // documented promise that 'never' rejects deterministically regardless
     // of registration order — only the service's own request path can.
     if (this.effectivePolicy(session) === 'never') return 'rejected'
+    // LOCAL PATCH: a file the user already allowed this folder for, this session. Decided here, inside
+    // request(), so the approval/asked + approval/decided pair is still written; only the prompt is skipped.
+    if (req.target?.kind === 'fs-path') {
+      const covering = this.sessionGrants.covers(session, req.target.path)
+      grantDebug(`covers? ${req.target.path} -> ${covering ?? 'no'} (granted: ${this.sessionGrants.list(session).join(' | ') || 'none'})`)
+      if (covering !== undefined) {
+        this.ctx.logger.info(`approval: auto-allowed by session folder grant ${covering}: ${req.target.path} (${req.toolName})`)
+        return 'allowed-once'
+      }
+    }
     // Enter the promise chain BEFORE dispatching: a listener that throws
     // SYNCHRONOUSLY (before its first await) must land in the same rejection
     // path as an async one — `Promise.resolve(call())` would let it escape

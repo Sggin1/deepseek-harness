@@ -120,8 +120,9 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController): void 
       const input = parseEditArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes.
-      const sandboxPolicy = await sandbox.resolvePolicy('edit', args, exec)
-      const target = await ctx.fs.resolve(input.filePath, await sessionResolveOptions(ctx, exec))
+      const resolveOptions = await sessionResolveOptions(ctx, exec)
+      const sandboxPolicy = await sandbox.resolvePolicy('edit', args, exec, input.filePath, resolveOptions.cwd)
+      const target = await ctx.fs.resolve(input.filePath, resolveOptions)
       // Single-slot decision: the policy plugin returns { version: vObserved } or
       // throws FS_NOT_OBSERVED; the bare default is undefined (unconditional edit).
       // No stat — the bare default never manufactures a version basis. The intent

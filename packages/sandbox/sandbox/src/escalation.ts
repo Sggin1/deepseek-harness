@@ -124,6 +124,7 @@ export interface EscalationApprover<A = object, C = string> {
     reason: string
     displayReason?: { readonly en: string; readonly [locale: string]: string }
     signal?: AbortSignal
+    target?: EscalationTarget
   }): Promise<EscalationOutcome>
 }
 
@@ -147,8 +148,23 @@ export interface EscalationApproval<A = object, C = string> {
   signal?: AbortSignal
 }
 
+/**
+ * LOCAL PATCH. The file a path-scoped tool (`write`, `edit`) is about to mutate,
+ * supplied by the TOOL from its own resolved arguments — never parsed from the
+ * model's justification. It is what lets the user grant "this folder for the
+ * session" and lets the approval service recognize a later call as covered.
+ * Tools that cannot name an exact local path pass none and keep prompting.
+ */
+export interface EscalationTarget {
+  readonly kind: 'fs-path'
+  /** Absolute local path of the file being mutated. */
+  readonly path: string
+}
+
 /** One escalation request, as {@link approveEscalation} judges it. */
 export interface EscalationRequest {
+  /** LOCAL PATCH: the exact file the escalated call mutates, when the tool knows it. */
+  target?: EscalationTarget
   /** The requested target mode (schema-pinned to {@link ESCALATION_TARGETS} when advertised). */
   requestedMode: string
   /** The model's one-sentence reason, shown verbatim to the user inside the audit reason. */
@@ -186,13 +202,18 @@ export async function approveEscalation<A, C>(request: EscalationRequest, approv
   }
   // Self-contained for the audit trail: approval/asked stores this reason,
   // and the target mode is part of the grant's identity.
+  const target = request.target
+  const baseDisplay = escalationDisplayReason(mode, justification)
   const outcome = await approval.approver.request({
     agent: approval.agent,
     toolName: approval.toolName,
     callId: approval.callId,
-    reason: `escalate sandbox to ${mode}: ${justification}`,
-    displayReason: escalationDisplayReason(mode, justification),
+    reason: `escalate sandbox to ${mode}: ${justification}${target === undefined ? '' : ` [file: ${target.path}]`}`,
+    displayReason: target === undefined
+      ? baseDisplay
+      : Object.fromEntries(Object.entries(baseDisplay).map(([locale, text]) => [locale, `${text}\n${target.path}`])) as typeof baseDisplay,
     ...approval.signal ? { signal: approval.signal } : {},
+    ...target === undefined ? {} : { target },
   })
   switch (outcome) {
     // The schema enum already pinned `mode` to the closed target vocabulary;

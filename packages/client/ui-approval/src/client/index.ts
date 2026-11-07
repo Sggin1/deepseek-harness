@@ -8,6 +8,7 @@ import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-ses
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { ApprovalCard } from './ApprovalCard.tsx'
 import { ApprovalPanel } from './ApprovalPanel.tsx'
 import { PendingApproval } from './contract/slots.ts'
@@ -24,7 +25,7 @@ export type {
 export type { ApprovalKey } from './locales.ts'
 
 /** Required services: Agent scopes, Remote Events, Session UI, Slot registry, and copy. */
-export const inject = ['sessions', 'remote', 'uiSession', 'slots', 'locale']
+export const inject = ['sessions', 'remote', 'remote.commands', 'uiSession', 'slots', 'locale']
 
 const NS = 'approval'
 
@@ -102,6 +103,18 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => ({
       resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => ctx.locale.resolveText(reason),
+      // LOCAL PATCH: runs the user-only /allow-session command for this call.
+      grantSession: async (sessionId: SessionId, callId: string) => {
+        type CommandResult = { ok: boolean; error?: { code: string; message: string }; value?: unknown }
+        type CommandRunner = {
+          execute(sessionId: SessionId, line: string, attachments: readonly unknown[]): Promise<CommandResult>
+        }
+        const commands = (ctx.remote as unknown as { commands: CommandRunner }).commands
+        const result = await commands.execute(sessionId, `/allow-session ${callId}`, [])
+        if (!result.ok) console.warn(`approval: /allow-session failed: ${result.error?.code ?? '?'}: ${result.error?.message ?? ''}`)
+        else if (result.value === undefined) console.warn('approval: /allow-session is not registered on the host (restart DSH on the patched build)')
+        else console.info(`approval: /allow-session reply: ${JSON.stringify(result.value)}`)
+      },
     }),
   }, ApprovalPanel))
   ctx.remote.$on('approval/request', function (request, next) {

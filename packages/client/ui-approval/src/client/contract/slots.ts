@@ -193,6 +193,13 @@ export interface ApprovalInjected {
    * @returns text for the active UI language.
    */
   resolveReason(reason: NonNullable<ApprovalPresentationRequest['displayReason']>): string
+  /**
+   * LOCAL PATCH. Ask the Host (through the user-only `/allow-session` command) to
+   * remember the folder of this call's file for the rest of the session.
+   * @param sessionId - the Session owning the request.
+   * @param callId - the Tool call the approval is attached to.
+   */
+  grantSession(sessionId: SessionId, callId: ToolCallId): Promise<void>
 }
 
 /** Full props of the approval composer takeover. */
@@ -225,4 +232,6 @@ export interface ApprovalCardInput {
   onReject: () => Promise<void>
   /** Explicit persistent choice; absent when the caller cannot save permission. */
   onAlways?: () => Promise<void>
+  /** LOCAL PATCH: caller-specific label for the persistent choice; defaults to the shared "Always allow". */
+  alwaysLabel?: string
 }
