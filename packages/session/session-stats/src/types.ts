@@ -38,6 +38,10 @@ export interface SessionStatsProjection {
   decodeMs: number
   /** Summed provider output tokens over the same decode-timed steps. */
   decodeTokens: number
+  /** Total positive request duration for steps reporting output usage, in milliseconds. */
+  measuredRequestMs: number
+  /** Provider output tokens from the same timed requests. */
+  measuredOutputTokens: number
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

@@ -45,6 +45,7 @@ Mount the plugin beside the session store and the projection registry when clien
 | `toolMs` | Summed matched `tool/call` → `tool/result` wall time |
 | `ttftMs` / `ttftSteps` | Summed first-token latency and the steps carrying it |
 | `decodeMs` / `decodeTokens` | Summed decode wall time and provider output tokens over usage-reporting steps |
+| `measuredRequestMs` / `measuredOutputTokens` | Full request time and output tokens over usage-reporting steps with positive request duration. The chat speed divides these tokens by these seconds, including first-token latency. |
 
 Every field is 0 until its first contributing event; the composed registry always serves the key, so clients read the value rather than key presence. Clients render whole-log figures through the projection seam's snapshot and change feed; the reference consumer is the web chat stats strip, whose window fold mirrors these field names as its no-unit fallback.
 

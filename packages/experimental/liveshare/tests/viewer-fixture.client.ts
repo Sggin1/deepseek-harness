@@ -1370,8 +1370,13 @@ function sessionStatsOf(log: readonly SessionEvent[]): {
   ttftSteps: number
   decodeMs: number
   decodeTokens: number
+  measuredRequestMs: number
+  measuredOutputTokens: number
 } {
-  const value = { turns: 0, steps: 0, llmMs: 0, toolMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 }
+  const value = {
+    turns: 0, steps: 0, llmMs: 0, toolMs: 0, ttftMs: 0, ttftSteps: 0,
+    decodeMs: 0, decodeTokens: 0, measuredRequestMs: 0, measuredOutputTokens: 0,
+  }
   let lastTurn: number | null = null
   let openStep: { turn: number; step: number; startTime: number; firstTokenTime: number | null } | null = null
   const pendingCalls = new Map<string, number>()
@@ -1392,11 +1397,16 @@ function sessionStatsOf(log: readonly SessionEvent[]): {
         const first = expandAssistantStream(event.data.stream)
           .find(member => isFixtureTokenDelta(member.chunk))?.time
         if (openStep.firstTokenTime === null && first !== undefined) openStep.firstTokenTime = first
-        value.llmMs += Math.max(0, event.time - openStep.startTime)
+        const requestMs = Math.max(0, event.time - openStep.startTime)
+        value.llmMs += requestMs
+        const outputTokens = event.data.usage?.outputTokens
+        if (requestMs > 0 && typeof outputTokens === 'number' && Number.isFinite(outputTokens) && outputTokens >= 0) {
+          value.measuredRequestMs += requestMs
+          value.measuredOutputTokens += outputTokens
+        }
         if (openStep.firstTokenTime !== null) {
           value.ttftMs += Math.max(0, openStep.firstTokenTime - openStep.startTime)
           value.ttftSteps += 1
-          const outputTokens = event.data.usage?.outputTokens
           if (typeof outputTokens === 'number' && Number.isFinite(outputTokens) && outputTokens >= 0) {
             value.decodeMs += Math.max(0, event.time - openStep.firstTokenTime)
             value.decodeTokens += outputTokens

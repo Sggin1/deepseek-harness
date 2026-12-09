@@ -58,6 +58,7 @@ function appendEmptyAssistantMessage(session: Session, turn: number, step: numbe
 function totals(overrides: Partial<SessionStatsProjection> = {}): SessionStatsProjection {
   return {
     turns: 0, steps: 0, llmMs: 0, toolMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0,
+    measuredRequestMs: 0, measuredOutputTokens: 0,
     ...overrides,
   }
 }
@@ -211,7 +212,22 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
       at(4_900, 'step/end', { turn: 1, step: 1 }),
     ])).toEqual(totals({
       turns: 1, steps: 1, llmMs: 3_800, ttftMs: 800, ttftSteps: 1, decodeMs: 3_000, decodeTokens: 60,
+      measuredRequestMs: 3_800, measuredOutputTokens: 60,
     }))
+  })
+
+  it('measures buffered output over the full request, including steps without token deltas', () => {
+    const usage = { inputTokens: 10, outputTokens: 2_407 }
+    const start = at(1_000, 'step/start', { turn: 1, step: 1 })
+    const buffered = { time: 40_000, chunk: { type: 'text-delta', index: 0, text: 'answer' } } as const
+    for (const stream of [[], [buffered]]) {
+      expect(fold([start, messageAt(40_000, stream, usage)])).toMatchObject({
+        measuredRequestMs: 39_000, measuredOutputTokens: 2_407,
+      })
+    }
+    expect(fold([start, messageAt(1_000, [], usage)])).toMatchObject({
+      measuredRequestMs: 0, measuredOutputTokens: 0,
+    })
   })
 
   it('keeps the first attempt token boundary across an in-step retry (window resetForRetry parity)', () => {

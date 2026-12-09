@@ -32,10 +32,10 @@ interface WindowStats {
   ttftMs: number
   /** Steps carrying a recorded TTFT. */
   ttftSteps: number
-  /** Summed decode wall time over steps that also report output tokens. */
-  decodeMs: number
-  /** Summed output tokens over the same decode-timed steps. */
-  decodeTokens: number
+  /** Total positive request duration for steps reporting output usage, in milliseconds. */
+  measuredRequestMs: number
+  /** Provider output tokens from the same timed requests. */
+  measuredOutputTokens: number
 }
 
 /**
@@ -57,8 +57,8 @@ export function deriveStats(nodes: ChatSnapshot['legacy']['nodes']): WindowStats
   let toolMs = 0
   let ttftMs = 0
   let ttftSteps = 0
-  let decodeMs = 0
-  let decodeTokens = 0
+  let measuredRequestMs = 0
+  let measuredOutputTokens = 0
   for (const node of nodes) {
     if (node.kind === 'tool-result') {
       if (node.callTime !== null) toolMs += Math.max(0, node.time - node.callTime)
@@ -67,20 +67,21 @@ export function deriveStats(nodes: ChatSnapshot['legacy']['nodes']): WindowStats
     if (node.kind !== 'assistant') continue
     turns.add(node.turn)
     steps += 1
-    if (node.timing !== undefined && node.timing.stepStartTime !== null) {
-      llmMs += Math.max(0, node.timing.completedTime - node.timing.stepStartTime)
-    }
     const reading = assistantStepReading(node)
+    if (node.timing !== undefined && node.timing.stepStartTime !== null) {
+      const requestMs = Math.max(0, node.timing.completedTime - node.timing.stepStartTime)
+      llmMs += requestMs
+      if (requestMs > 0 && reading.outputTokens !== null) {
+        measuredRequestMs += requestMs
+        measuredOutputTokens += reading.outputTokens
+      }
+    }
     if (reading.ttftMs !== null) {
       ttftMs += reading.ttftMs
       ttftSteps += 1
     }
-    if (reading.decodeMs !== null && reading.outputTokens !== null) {
-      decodeMs += reading.decodeMs
-      decodeTokens += reading.outputTokens
-    }
   }
-  return { turns: turns.size, steps, llmMs, toolMs, ttftMs, ttftSteps, decodeMs, decodeTokens }
+  return { turns: turns.size, steps, llmMs, toolMs, ttftMs, ttftSteps, measuredRequestMs, measuredOutputTokens }
 }
 
 /**
@@ -169,9 +170,9 @@ function useSessionStats(useChat: StatPillProps['useChat'], useProjection: UsePr
   return useMemo(() => projected ?? deriveStats(settledNodes), [projected, settledNodes])
 }
 
-function decodeSpeed(stats: WindowStats, t: Translate): string {
+function effectiveSpeed(stats: WindowStats, t: Translate): string {
   return t('message.tokensPerSecond', {
-    tps: formatTokensPerSecond(stats.decodeTokens / (stats.decodeMs / 1_000)),
+    tps: formatTokensPerSecond(stats.measuredOutputTokens / (stats.measuredRequestMs / 1_000)),
   })
 }
 
@@ -251,12 +252,13 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
 export const ActivityPill = memo(function ActivityPill({ useChat, useProjection, usePerformanceUsage, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
   const stats = useSessionStats(useChat, useProjection)
-  const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
+  const speed = stats.measuredRequestMs > 0 ? effectiveSpeed(stats, t) : null
+  const speedLabel = speed === null ? null : t('stats.effectiveSpeed', { speed })
   const icon = <IconGaugeOutlineRegular />
-  if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
+  if (mode === 'compact') return speedLabel === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speedLabel, null)} />
   if (stats.steps === 0) return null
   const counts = t('stats.counts', { turns: stats.turns, steps: stats.steps })
-  const content: PillContent = { stat: 'activity', icon, ...reading(counts, speed) }
+  const content: PillContent = { stat: 'activity', icon, ...reading(counts, speedLabel) }
   // A window without one timed figure has no dialog rows to show, so the pill
   // stays a plain reading instead of a button opening an empty dialog.
   if (stats.llmMs <= 0 && stats.toolMs <= 0 && stats.ttftSteps <= 0 && speed === null) return <PlainPill {...content} />

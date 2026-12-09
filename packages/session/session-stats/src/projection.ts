@@ -46,6 +46,10 @@ interface SessionStatsTotals {
   decodeMs: number
   /** Summed provider output tokens over the same steps. */
   decodeTokens: number
+  /** Total positive request duration for steps reporting output usage, in milliseconds. */
+  measuredRequestMs: number
+  /** Provider output tokens from the same timed requests. */
+  measuredOutputTokens: number
 }
 
 /**
@@ -71,6 +75,8 @@ const sessionStatsSchema = z.object({
   ttftMs: z.number().nonnegative(),
   ttftSteps: z.number().int().nonnegative(),
   decodeMs: z.number().nonnegative(),
+  measuredRequestMs: z.number().nonnegative(),
+  measuredOutputTokens: z.number().nonnegative(),
   decodeTokens: z.number().nonnegative(),
 }).strict()
 
@@ -106,7 +112,7 @@ function usageOutputTokens(usage: unknown): number | null {
 /** The `sessionStats` unit registered on `ctx.sessionProjections` (exported for the unit spec). */
 export const sessionStatsProjectionDefinition = {
   key: 'sessionStats',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: sessionStatsStateSchema,
   init: () => ({
     turns: 0,
@@ -117,6 +123,8 @@ export const sessionStatsProjectionDefinition = {
     ttftSteps: 0,
     decodeMs: 0,
     decodeTokens: 0,
+    measuredRequestMs: 0,
+    measuredOutputTokens: 0,
     lastTurn: null,
     openStep: null,
     pendingCalls: {},
@@ -142,15 +150,20 @@ export const sessionStatsProjectionDefinition = {
         const firstToken = open.firstTokenTime ?? assistantStreamFirstTokenTime(event.data.stream) ?? null
         // One assembled message per step: closing the boundary means a
         // defensive duplicate cannot accrue twice.
+        const requestMs = Math.max(0, event.time - open.startTime)
+        const outputTokens = usageOutputTokens(event.data.usage)
         const next: SessionStatsState = {
           ...state,
-          llmMs: state.llmMs + Math.max(0, event.time - open.startTime),
+          llmMs: state.llmMs + requestMs,
           openStep: null,
+        }
+        if (requestMs > 0 && outputTokens !== null) {
+          next.measuredRequestMs += requestMs
+          next.measuredOutputTokens += outputTokens
         }
         if (firstToken !== null) {
           next.ttftMs += Math.max(0, firstToken - open.startTime)
           next.ttftSteps += 1
-          const outputTokens = usageOutputTokens(event.data.usage)
           if (outputTokens !== null) {
             next.decodeMs += Math.max(0, event.time - firstToken)
             next.decodeTokens += outputTokens
@@ -201,6 +214,8 @@ export const sessionStatsProjectionDefinition = {
       ttftSteps: state.ttftSteps,
       decodeMs: state.decodeMs,
       decodeTokens: state.decodeTokens,
+      measuredRequestMs: state.measuredRequestMs,
+      measuredOutputTokens: state.measuredOutputTokens,
     }),
     summary: false,
   },

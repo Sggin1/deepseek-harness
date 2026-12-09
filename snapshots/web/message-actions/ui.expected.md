@@ -48,5 +48,5 @@
 - 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "3 turns 4 steps · {{throughput}} tok/s": 3 turns 4 steps{{throughput}} tok/s
+- button "3 turns 4 steps · Effective {{throughput}} tok/s": 3 turns 4 stepsEffective {{throughput}} tok/s
 - button "7.9K tok · Cache hit 98%": 7.9K tokCache hit 98%
