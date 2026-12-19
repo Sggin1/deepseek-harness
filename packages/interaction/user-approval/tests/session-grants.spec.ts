@@ -3,9 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
@@ -25,13 +29,16 @@ async function mounted(): Promise<{ ctx: Context; commands: Map<string, Handler>
     },
   })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService)
   return { ctx, commands }
 }
 
-function openTurnAgent(ctx: Context): Agent {
-  const session = ctx.sessions.create()
+let sessionCount = 0
+
+async function openTurnAgent(ctx: Context): Promise<Agent> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(`grant-session-${++sessionCount}`) })
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'seed' }] }), { surfaceOp: 'append' })
   return { session } as Agent
@@ -49,7 +56,7 @@ describe('session folder grants', () => {
 
   it('/allow-session grants the folder of a remembered call, and later requests there are auto-allowed (audit pair kept)', async () => {
     const { ctx, commands } = await mounted()
-    const agent = openTurnAgent(ctx)
+    const agent = await openTurnAgent(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-grant-'))
     onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
     const folder = join(root, 'SearxNG')
@@ -82,8 +89,8 @@ describe('session folder grants', () => {
 
   it('a grant belongs to one session only', async () => {
     const { ctx, commands } = await mounted()
-    const first = openTurnAgent(ctx)
-    const second = openTurnAgent(ctx)
+    const first = await openTurnAgent(ctx)
+    const second = await openTurnAgent(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-grant-'))
     onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
     expect(commands.get('allow-folder')!({ agent: first, rawInput: root }).kind).toBe('success')
@@ -93,7 +100,7 @@ describe('session folder grants', () => {
 
   it('/allow-session with nothing remembered, and a protected folder, are refused', async () => {
     const { ctx, commands } = await mounted()
-    const agent = openTurnAgent(ctx)
+    const agent = await openTurnAgent(ctx)
     expect(commands.get('allow-session')!({ agent, rawInput: 'nope' }).kind).toBe('error')
     expect(commands.get('allow-folder')!({ agent, rawInput: 'C:\\' }).kind).toBe('error')
   })
