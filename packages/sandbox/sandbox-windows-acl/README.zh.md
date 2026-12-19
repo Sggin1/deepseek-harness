@@ -25,6 +25,8 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
+此本地版本支持 `DSH_ACL_LABELS=off`：授权和撤销均保留现有强制完整性标签，受限令牌保留调用者的完整性级别。能力 SID 写入限制仍然生效，但低完整性限制被禁用。此设置不会修复之前运行留下的标签。服务器运行期间应保持该设置不变；本地提供程序通过 `--no-low-integrity` 将其传递给运行器子进程。
+
 在 Windows 上，挂载本地沙箱提供方后，此后端就是 `ctx.sandbox` 背后的 runner——无需额外配置。要在 harness 之外 spawn 受限子进程时，直接嵌入 `AclSandbox` API。
 
 ### 何时选择

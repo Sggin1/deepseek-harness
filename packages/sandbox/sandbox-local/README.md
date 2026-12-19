@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+This local build accepts `DSH_ACL_ALLOWLIST`, a file containing one Windows directory per line. Blank lines and `#` comments are ignored. Only listed directories and their descendants receive workspace ACL grants; unlisted workspaces run read-only without workspace permission edits. A missing or unreadable configured file permits no grants. The file is read for each confinement request; removing an entry does not revoke existing grants or running processes. An unset variable preserves upstream behavior. `DSH_ACL_LABELS=off` is forwarded for both session and agentless runner calls.
+
 Mount this provider behind `ctx.sandbox` and a confined executor, and every command the executor spawns runs confined under the policy you resolve. The shipped [base bundle](../../bundle/base/cordis.patch.yml) owns the default policy and executor wiring.
 
 ### When to choose it

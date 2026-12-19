@@ -119,8 +119,9 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
       const input = parseEditArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes.
-      const policy = await sandbox.resolvePolicy('edit', args, exec)
+      // LOCAL PATCH: the file and cwd go to the policy so a Windows folder grant can match this call.
       const files = await selection.files(exec)
+      const policy = await sandbox.resolvePolicy('edit', args, exec, input.filePath, files.resolveOptions.cwd)
       const target = await files.fs.resolve(input.filePath, files.resolveOptions)
       // Single-slot decision: the policy plugin returns { version: vObserved } or
       // throws FS_NOT_OBSERVED; the bare default is undefined (unconditional edit).

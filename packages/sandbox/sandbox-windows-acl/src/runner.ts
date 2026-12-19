@@ -71,9 +71,15 @@ interface ParsedArgs {
   tempWriteSid: string | undefined
   command: string
   args: string[]
+  /**
+   * LOCAL PATCH: the seam asked for no Low integrity level / label (carried in argv because
+   * the runner's environment is not the server's).
+   */
+  noLowIntegrity: boolean
 }
 
 function parseArgs(raw: string[]): ParsedArgs {
+  let noLowIntegrity = false
   let workspace: string | undefined
   let temp: string | undefined
   let mode: string | undefined
@@ -85,6 +91,10 @@ function parseArgs(raw: string[]): ParsedArgs {
     if (token === '--') {
       index++
       break
+    }
+    if (token === '--no-low-integrity') {
+      noLowIntegrity = true
+      continue
     }
     index++
     const value = raw[index]
@@ -104,7 +114,7 @@ function parseArgs(raw: string[]): ParsedArgs {
   const argv = raw.slice(index)
   const command = argv[0]
   if (command === undefined) fail('missing command after --')
-  return { workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, command, args: argv.slice(1) }
+  return { workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, command, args: argv.slice(1), noLowIntegrity }
 }
 
 function requireDirectory(label: string, path: string): void {
@@ -115,6 +125,7 @@ function requireDirectory(label: string, path: string): void {
 
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2))
+  if (parsed.noLowIntegrity) process.env.DSH_ACL_LABELS = 'off' // read by aclLabelsEnabled() in AclSandbox.init
   // Both directories are validated in both modes: a provider bug that passes
   // a bogus root must fail loudly at the runner boundary, never mid-child.
   requireDirectory('--workspace', parsed.workspace)

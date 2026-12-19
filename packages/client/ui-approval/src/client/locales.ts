@@ -2,6 +2,7 @@
 
 /** Simplified Chinese dictionary and key-set source of truth. */
 export const zh = {
+  allowFolderSession: '在本次会话中允许此文件夹',
   waiting: '等待审批',
   'detail.aria': '审批详情',
   escalation: '工具 {toolName} 请求越权执行',
@@ -18,6 +19,7 @@ export type ApprovalKey = keyof typeof zh
 
 /** English dictionary, checked against the Chinese key set. */
 export const en = {
+  allowFolderSession: 'Allow this folder for session',
   waiting: 'Waiting for approval',
   'detail.aria': 'Approval details',
   escalation: 'Tool {toolName} requests privileged execution',
@@ -31,6 +33,7 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  allowFolderSession: 'このセッションでこのフォルダーを許可',
   'waiting': '承認待ち',
   'detail.aria': '承認の詳細',
   'escalation': 'ツール {toolName} が特権実行を要求しています',
@@ -44,6 +47,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  allowFolderSession: 'Permitir esta carpeta durante la sesión',
   waiting: 'Esperando aprobación',
   'detail.aria': 'Detalles de aprobación',
   escalation: 'La herramienta {toolName} solicita ejecución privilegiada',
@@ -57,6 +61,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  allowFolderSession: 'Autoriser ce dossier pour la session',
   waiting: "En attente d'approbation",
   'detail.aria': "Détails de l'approbation",
   escalation: "L'outil {toolName} demande une exécution privilégiée",
@@ -70,6 +75,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  allowFolderSession: 'Diesen Ordner für die Sitzung erlauben',
   waiting: 'Warten auf Genehmigung',
   'detail.aria': 'Einzelheiten zur Genehmigung',
   escalation: 'Tool {toolName} fordert privilegierte Ausführung an',
@@ -83,6 +89,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  allowFolderSession: 'Разрешить эту папку на время сеанса',
   waiting: 'Ожидание одобрения',
   'detail.aria': 'Детали утверждения',
   escalation: 'Инструмент {toolName} запрашивает привилегированное выполнение',
@@ -96,6 +103,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  allowFolderSession: 'Permitir esta pasta durante a sessão',
   waiting: 'Aguardando aprovação',
   'detail.aria': 'Detalhes de aprovação',
   escalation: 'A ferramenta {toolName} solicita execução privilegiada',

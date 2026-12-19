@@ -12,14 +12,29 @@
  * @module @deepseek-ai/dsh-tool-fs/sandbox
  */
 
+import { win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationTarget, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { CallFileSelection } from './exec-host.ts'
+
+/**
+ * LOCAL PATCH. The exact local Windows file a mutating call targets, from the
+ * tool's own arguments and the session cwd. Anything that is not a plain local
+ * path (a URI, a UNC share, a relative path with no cwd) yields no target, so
+ * that call keeps prompting every time.
+ */
+function localTarget(filePath: string | undefined, cwd: string | undefined): { target?: EscalationTarget } {
+  if (filePath === undefined || process.platform !== 'win32') return {}
+  if (/^[a-z][a-z0-9+.-]{2,}:\/\//i.test(filePath) || filePath.startsWith('\\\\') || filePath.startsWith('//')) return {}
+  if (!win32.isAbsolute(filePath) && (cwd === undefined || !win32.isAbsolute(cwd))) return {}
+  const resolved = win32.resolve(cwd ?? '', filePath)
+  return /^[a-z]:\\/i.test(resolved) ? { target: { kind: 'fs-path', path: resolved } } : {}
+}
 
 /** The two escalation arguments a mutating tool may carry (advertised only under a confining backend). */
 export interface FsEscalationArgs {
@@ -93,10 +108,12 @@ export class FsSandboxController {
    * @param toolName - the mutating tool's name, for the approval audit trail.
    * @param args - the call's escalation arguments.
    * @param exec - the tool-execution context (agent, callId, signal).
+   * @param filePath - LOCAL PATCH: file being mutated, for Windows folder approval.
+   * @param cwd - LOCAL PATCH: resolved working directory for relative file paths.
    * @returns the policy, or undefined under an unsandboxed backend.
    */
   async resolvePolicy(
-    toolName: string, args: FsEscalationArgs, exec: ToolExecution,
+    toolName: string, args: FsEscalationArgs, exec: ToolExecution, filePath?: string, cwd?: string,
   ): Promise<SandboxExecutionPolicy | undefined> {
     // The schema omits both fields without a sandboxing filesystem; reject them before pairing checks.
     if (this.escalationModes.length === 0 && (args.sandbox_permissions !== undefined || (args.justification ?? '').trim() !== '')) {
@@ -104,7 +121,7 @@ export class FsSandboxController {
     }
     const target = exec.host
     const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} })
-    const mode = await this.approvedMode(toolName, args, exec, standingPolicy)
+    const mode = await this.approvedMode(toolName, args, exec, standingPolicy, filePath, cwd)
     const policy = mode === undefined ? standingPolicy : { ...standingPolicy as SandboxExecutionPolicy, mode }
     return target === undefined ? policy : await this.selection.sandbox(exec, target, policy)
   }
@@ -116,10 +133,13 @@ export class FsSandboxController {
    * @param args - the call's escalation arguments.
    * @param exec - the tool-execution context (agent, callId, signal, host).
    * @param standingPolicy - the Session's standing policy, or undefined under an unsandboxed backend.
+   * @param filePath - LOCAL PATCH: file being mutated (local calls only).
+   * @param cwd - LOCAL PATCH: resolved working directory for relative file paths.
    * @returns the granted mode, or undefined when the call asks for none beyond its standing mode.
    */
   private async approvedMode(
     toolName: string, args: FsEscalationArgs, exec: ToolExecution, standingPolicy: SandboxExecutionPolicy | undefined,
+    filePath?: string, cwd?: string,
   ): Promise<SandboxMode | undefined> {
     if (args.sandbox_permissions !== undefined && args.sandbox_permissions === standingPolicy?.mode) return undefined
     const justification = args.sandbox_permissions === undefined && args.justification?.trim() === ''
@@ -134,7 +154,7 @@ export class FsSandboxController {
         justification: args.justification,
         effectiveMode: (standingPolicy as SandboxExecutionPolicy).mode,
         subject: 'operation',
-        ...target === undefined ? {} : { host: await this.selection.escalationHost(exec, target) },
+        ...target === undefined ? localTarget(filePath, cwd) : { host: await this.selection.escalationHost(exec, target) },
       },
       {
         approver: this.ctx.get('approval'),

@@ -26,6 +26,7 @@ export type {
   EscalationHost,
   EscalationOutcome,
   EscalationRequest,
+  EscalationTarget,
   SandboxEscalationErrorCode,
 } from './escalation.ts'
 export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'

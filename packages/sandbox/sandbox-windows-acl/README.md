@@ -25,6 +25,8 @@ On Windows, this package confines child-process writes and deletes to the worksp
 <a id="use-this-package"></a>
 ## Use this package
 
+This local build supports `DSH_ACL_LABELS=off`: grants and revocations preserve existing mandatory labels, and restricted tokens retain the caller’s integrity level. Capability-SID write restrictions still apply; the Low-integrity restriction is disabled. This setting does not repair labels left by earlier runs. Keep it fixed for the server lifetime; the local provider forwards it to runner children with `--no-low-integrity`.
+
 On Windows, mounting the local sandbox provider makes this backend the runner behind `ctx.sandbox` — no extra configuration. Embed the `AclSandbox` API directly when you spawn confined children outside the harness.
 
 ### When to choose it

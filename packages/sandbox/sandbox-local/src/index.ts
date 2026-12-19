@@ -37,9 +37,10 @@ import z from '@deepseek-ai/schemastery'
 import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { AclWriteGrant, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import { AclWriteGrant, aclLabelsEnabled, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
 import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { aclWorkspacePermitted } from './acl-allowlist.ts'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
 /**
@@ -292,6 +293,8 @@ export class LocalSandboxProvider extends SandboxProvider {
    * dispose).
    */
   private readonly workspaceGrants = new Map<string, AclWriteGrant>()
+  /** LOCAL PATCH: unlisted workspaces already warned about (one log line each). */
+  private readonly unlistedWarned = new Set<string>()
   private readonly tempCapabilities = new Map<string, AclTempCapability>()
 
   constructor(ctx: Context, config: Config) {
@@ -412,17 +415,31 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   private windowsAclRunnerArgv(policy: SandboxPolicy): string[] {
     const sessionId = policy.sessionId
-    if (sessionId === undefined || policy.mode === 'read-only') {
+    const runner = [
+      ...this.windowsAclRunnerInvocation(),
+      ...aclLabelsEnabled() ? [] : ['--no-low-integrity'],
+    ]
+    // LOCAL PATCH: a workspace that is not on the opt-in allowlist gets no permission edits at all;
+    // its commands run read-only (a denied write can still be escalated through the approval prompt).
+    let mode = policy.mode
+    if (mode === 'workspace-write' && !aclWorkspacePermitted(policy.workspaceRoot)) {
+      if (!this.unlistedWarned.has(policy.workspaceRoot)) {
+        this.unlistedWarned.add(policy.workspaceRoot)
+        console.warn(`sandbox-local: ${policy.workspaceRoot} is not on the ACL allowlist (${process.env.DSH_ACL_ALLOWLIST}); its commands run read-only and no permissions are changed`)
+      }
+      mode = 'read-only'
+    }
+    if (sessionId === undefined || mode === 'read-only') {
       return [
-        ...this.windowsAclRunnerInvocation(),
+        ...runner,
         '--workspace', policy.workspaceRoot,
         '--temp', tmpdir(),
-        '--mode', policy.mode,
+        '--mode', mode,
       ]
     }
     const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
     return [
-      ...this.windowsAclRunnerInvocation(),
+      ...runner,
       '--workspace', policy.workspaceRoot,
       '--temp', temp.dir,
       '--mode', policy.mode,

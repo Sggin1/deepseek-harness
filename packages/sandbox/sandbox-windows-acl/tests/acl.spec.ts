@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
 
 import { buildExplicitAccess, grantWrite, lockFilePath, revokeWrite, withPathLock } from '../src/acl.ts'
-import { AclSandbox } from '../src/index.ts'
+import { AclSandbox, AclWriteGrant } from '../src/index.ts'
 import { createRestrictedToken, makeWellKnownSid } from '../src/token.ts'
 import { allocOverlapped, allocPtrSlot, decodePtr, isInvalidHandle, isNullPtr, win32 } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
@@ -213,6 +213,28 @@ describe.skipIf(!isWin32)('ACL editing', () => {
     scratchDirs.push(dir)
     return dir
   }
+
+  it('label-disabled grants preserve the directory label when granted and revoked', async () => {
+    const api = await win32()
+    const dir = scratch()
+    const before = readLabelAces(api, dir)
+    const sid = 'S-1-4-4242-19'
+    const grant = AclWriteGrant.create(sid)
+    vi.stubEnv('DSH_ACL_LABELS', 'off')
+    try {
+      try {
+        grant.add(dir)
+        expect(readDirectAces(api, dir).some(ace => ace.sid === sid)).toBe(true)
+        expect(readLabelAces(api, dir)).toEqual(before)
+      } finally {
+        grant.dispose()
+      }
+      expect(readDirectAces(api, dir).some(ace => ace.sid === sid)).toBe(false)
+      expect(readLabelAces(api, dir)).toEqual(before)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 
   it('the ambient-delete deny inherits to subdirectories only, never onto files', async () => {
     // FILE_DELETE_CHILD is meaningless on a file and 0x40 is part of

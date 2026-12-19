@@ -112,8 +112,9 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes;
       // an escalating call throws its distinct text on any non-grant.
-      const policy = await sandbox.resolvePolicy('write', args, exec)
+      // LOCAL PATCH: the file and cwd go to the policy so a Windows folder grant can match this call.
       const files = await selection.files(exec)
+      const policy = await sandbox.resolvePolicy('write', args, exec, input.filePath, files.resolveOptions.cwd)
       const target = await files.fs.resolve(input.filePath, files.resolveOptions)
       // Single-slot decision: the policy plugin produces createIfAbsent/
       // replaceIfVersion; the bare default is undefined (unconditional). No stat.

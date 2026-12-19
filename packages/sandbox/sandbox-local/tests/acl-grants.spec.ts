@@ -53,6 +53,7 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
     }
   }
   return {
+    aclLabelsEnabled: () => process.env.DSH_ACL_LABELS !== 'off',
     registerAclDiagnosisSkill: vi.fn(),
     AclWriteGrant: MockAclWriteGrant,
     isTempRootInsideWorkspace: (workspaceRoot: string, tempRoot: string) => {

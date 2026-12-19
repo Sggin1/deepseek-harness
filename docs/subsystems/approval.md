@@ -78,6 +78,12 @@ interface ApprovalRequest extends ApprovalRequestEvent {
    * immediately and a late answer from a still-pending answerer is discarded.
    */
   readonly signal?: AbortSignal
+  /**
+   * LOCAL PATCH. The exact local file a path-scoped tool is about to mutate,
+   * supplied by the tool itself. Absent for anything that cannot name one (shell
+   * commands), which therefore always prompt.
+   */
+  readonly target?: { readonly kind: 'fs-path'; readonly path: string }
 }
 ```
 

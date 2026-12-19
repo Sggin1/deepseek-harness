@@ -894,6 +894,14 @@ describe('mapStopReason / mapUsage', () => {
       .toEqual({ kind: 'stop' })
   })
 
+  it('routes a server image-token cap to image offload, sized by the excess', () => {
+    const errorMessage = 'error: bad request: 16922 image tokens exceed the per-request limit of 16384'
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage }))).toEqual({
+      kind: 'error',
+      failure: { message: errorMessage, code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 2 },
+    })
+  })
+
   it('defaults the error message when pi-ai omits it', () => {
     expect(mapStopReason(assistant({ stopReason: 'error' })))
       .toEqual({ kind: 'error', failure: { message: 'pi-ai stream error', code: 'PI_AI_ERROR' } })

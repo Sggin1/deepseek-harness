@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+此本地版本在 Windows 上提供仅供用户使用的 `/allow-session [call id]`、`/allow-folder <folder>`、`/session-grants` 和 `/revoke-session-grants` 命令。授权涵盖规范化本地目录下的 `write` 和 `edit` 审批，仅保存在单个会话的内存中，不授权 shell 命令。驱动器根目录、受保护的用户或系统位置，以及等于或包含 `DSH_GRANT_REFUSE` 条目的目录均被拒绝。现有的 `never` 策略和取消检查优先；自动批准的请求仍保留成对审计记录。这些审批授权独立于插件拥有的沙箱可写根目录。
+
 当敏感工具操作应当暂停等待人或机器的决定、而非无条件执行时，组合此服务。它要求 `sessionProjections`；发布的配置已提供该服务。工具流水线与沙箱 bash 工具会通过此 seam 路由 `ask` 决定，并在该 seam 缺失时以拒绝方式关闭，因此交互式部署至少应组合一个应答者。
 
 ### 组合应答者

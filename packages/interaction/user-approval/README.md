@@ -25,6 +25,8 @@ Use this package to require a one-shot decision before a sensitive tool action p
 <a id="use-this-package"></a>
 ## Use this package
 
+This local build provides human-only `/allow-session [call id]`, `/allow-folder <folder>`, `/session-grants`, and `/revoke-session-grants` commands on Windows. Grants cover `write` and `edit` approvals beneath a canonical local directory, remain in memory for one session, and never authorize shell commands. Drive roots, protected user/system locations, and directories equal to or containing a `DSH_GRANT_REFUSE` entry are refused. Existing `never` policy and cancellation checks take precedence; automatically accepted requests retain their audit pair. These approval grants are independent of plugin-owned sandbox writable roots.
+
 Compose this service when sensitive tool actions should pause for a human or machine decision instead of running unconditionally. It requires `sessionProjections`; shipped profiles already provide that service. The tools pipeline and the sandboxed bash tool route their `ask` decisions through this seam and fail closed when it is absent, so interactive deployments mount it with at least one answerer.
 
 ### Composing answerers

@@ -9,7 +9,7 @@
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
@@ -158,6 +158,23 @@ function responseFacts(
   }
 }
 
+// A local server that caps image tokens per request (veloGB10: "16922 image tokens
+// exceed the per-request limit of 16384") rejects the whole request. The oldest
+// images can be offloaded to placeholder text instead, so the failure is routed to
+// the image-offload recovery. The server does not say how many images are in the
+// request or what each costs, so assume at most 512 tokens each; if that offloads
+// too few, the retry fails again and offloads more.
+const IMAGE_TOKEN_LIMIT_PATTERN = /(\d+) image tokens exceed the per-request limit of (\d+)/i
+const ASSUMED_TOKENS_PER_IMAGE = 512
+
+function imageTokenLimitFailure(text: string): { message: string; code: string; offloadImages: number } | undefined {
+  const match = IMAGE_TOKEN_LIMIT_PATTERN.exec(text)
+  if (match === null) return undefined
+  const excess = Number(match[1]) - Number(match[2])
+  if (!(excess > 0)) return undefined
+  return { message: text, code: IMAGE_OFFLOAD_REQUIRED_CODE, offloadImages: Math.ceil(excess / ASSUMED_TOKENS_PER_IMAGE) }
+}
+
 /**
  * Map a terminal pi-ai event to the harness finish reason.
  * @param message - the assistant message carried by the `done` or `error` event.
@@ -217,6 +234,8 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
     }
     case 'error': {
       const text = message.errorMessage ?? 'pi-ai stream error'
+      const imageFailure = imageTokenLimitFailure(text)
+      if (imageFailure !== undefined) return { kind: 'error', failure: imageFailure }
       return {
         kind: 'error',
         failure: {
