@@ -16,7 +16,9 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 }
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
-  const { requestKey, title, description, subject, warning, allowLabel, alwaysLabel, canAnswer, onAllow, onReject, onAlways, remember, rejectCountdown, t } = props
+  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, rejectCountdown, t } = props
+  // LOCAL PATCH: the per-folder session grant offered for file tools.
+  const { alwaysLabel, onAlways } = props
   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
   const Portal = props.useDocumentPortal()
   const [answered, setAnswered] = useState(false)
@@ -56,6 +58,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
   }
   const answerReject = useCallback(() => { answer(currentReject) }, [answer, currentReject])
   const answerAllow = useCallback(() => { answer(currentAllow) }, [answer, currentAllow])
+  const answerAlways = useCallback(() => { if (onAlways !== undefined) answer(onAlways) }, [answer, onAlways])
   const clearCountdown = answered ? undefined : rejectCountdown?.onClear
   let rejectLabel = t('reject')
   if (rejectCountdown !== undefined) {
@@ -111,7 +114,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
               {allowLabel ?? t(remember === undefined ? 'allowOnce' : 'allow')}
             </Button>
             {/* LOCAL PATCH: the per-folder session grant for file tools. */}
-            {onAlways !== undefined && <Button variant="primary" disabled={answered} onClick={() => { answer(onAlways) }}>
+            {onAlways !== undefined && <Button variant="primary" disabled={answered} onClick={answerAlways}>
               {alwaysLabel ?? t('allowFolderSession')}
             </Button>}
           </div>
