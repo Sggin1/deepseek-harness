@@ -31,6 +31,10 @@ separately tested).
 - `ui-chat`: the "effective tok/s" figure is measured over whole model requests instead of the visible streaming window, which read
   too high on local servers.
 
+**4. Files pane opens files beside it, always on** (`ui-sidebar-files`, `ui-sidebar-right`)
+- Clicking a file in a docked Files pane opens it in the other docked pane (splitting once if there is none), instead of in the
+  narrow Files pane itself. Covered by a new test in `ui-sidebar-files/tests/apply.client.spec.ts`.
+
 ## How it was checked
 
 One Windows 10 machine, one person, 2026-12-19.
