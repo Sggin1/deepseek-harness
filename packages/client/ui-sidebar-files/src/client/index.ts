@@ -135,7 +135,12 @@ export function apply(ctx: ClientContext): void {
       // The face's own methods place the face object itself, so it gains the field in place, not as a copy.
       const editorPane = (paneId: PaneId): PaneId | undefined =>
         ctx.sidebarRight.otherDockPane(paneId) ?? ctx.sidebarRight.split(paneId)
-      faces.set(instance.actions, Object.assign(face(sessionId, instance, place(sessionId)), { editorPane }))
+      // LOCAL PATCH: the files page reads the open tabs to keep one preview tab, as editors do.
+      const openTabIds = (): readonly TabId[] => ctx.sidebarRight.tabsIn(sessionId).map(tab => tab.id)
+      const openReplacing = (address: string, replaceTab: TabId, paneId: PaneId | undefined): void => {
+        ctx.sidebarRight.openResourceIn(sessionId, address, { replaceTab, ...paneId === undefined ? {} : { paneId } })
+      }
+      faces.set(instance.actions, Object.assign(face(sessionId, instance, place(sessionId)), { editorPane, openTabIds, openReplacing }))
       return instance
     },
   }

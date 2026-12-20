@@ -124,6 +124,10 @@ export interface FilesInjected {
    * in the files page's own pane (no room to split, or the face has no sidebar).
    */
   readonly editorPane?: (paneId: PaneId) => PaneId | undefined
+  /** LOCAL PATCH. Ids of the tabs open in this Session's column, for the files page's preview tab. */
+  readonly openTabIds?: () => readonly TabId[]
+  /** LOCAL PATCH. Open a file in this Session's column in place of `replaceTab`, the files page's preview tab. */
+  readonly openReplacing?: (address: string, replaceTab: TabId, paneId: PaneId | undefined) => void
   /**
    * Register a navigator mounted for one tab in one pane, until the returned
    * release. A pane's records — the store's tree, the scroll offset, the file

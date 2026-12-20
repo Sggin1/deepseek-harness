@@ -66,6 +66,8 @@ export interface Placement {
   refreshShortcut?: SidebarRightTabInfo['tab']['refreshShortcut']
   /** The session's working directory as `useSessions` reports it; `null` for a session without one. */
   cwd: string | null
+  /** LOCAL PATCH: the preview-tab hands the files plugin adds to its face; absent keeps every open a new tab. */
+  preview?: Pick<FilesInjected, 'openTabIds' | 'openReplacing'>
   /** The navigation parameters the open gave the tab, which a directory link fills with its folder. */
   params?: SidebarRightTabParams
 }
@@ -175,6 +177,7 @@ function harness(placement: Placement, controller: AbortController, book: Worksp
     useStore: hookOf(instance),
     actions: instance.actions,
     ...members,
+    ...placement.preview,
     useRowWidth: (paneId: string) => {
       const source = keyedHooks.rowWidth(paneId)
       return useSyncExternalStore(listener => source.subscribe(listener), () => source.getSnapshot())

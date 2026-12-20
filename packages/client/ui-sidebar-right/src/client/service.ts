@@ -318,6 +318,12 @@ export interface ISidebarRight {
    */
   otherDockPane?(paneId: PaneId): PaneId | undefined
   /**
+   * LOCAL PATCH. The tabs open in one Session's column, docked and floating.
+   * @param sessionId - the Session.
+   * @returns its tab records; none when the Session has no adopted column.
+   */
+  tabsIn?(sessionId: SessionId): readonly TabRecord[]
+  /**
    * Take a docked tab out into a floating panel. Recorded.
    * @param tabId - the tab; one that is missing or already floating is left alone.
    * @param rect - the panel's rectangle; defaults to the cascade from the last panel.

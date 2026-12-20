@@ -10,7 +10,8 @@
  */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {
@@ -34,6 +35,9 @@ export type FilesBodyProps =
   & InjectFace<FilesInjected>
   & PropsLocale<'sidebarFiles'>
 
+/** LOCAL PATCH: a second click on the same file within this many milliseconds keeps its preview tab. */
+const PREVIEW_KEEP_MS = 500
+
 /**
  * The `files` page body.
  * @param props - composed slot props.
@@ -42,15 +46,38 @@ export type FilesBodyProps =
 export function FilesBody(props: FilesBodyProps): ReactNode {
   const {
     useTabInfo, sessionId, useSessions, useStore, actions, refresh, focus, placeBeside, reveal,
-    setAutoRefresh, renderSlot, renderFactorySlot, t, useContextMenu, editorPane,
+    setAutoRefresh, renderSlot, renderFactorySlot, t, useContextMenu, editorPane, openTabIds, openReplacing,
   } = props
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
+  // LOCAL PATCH: a preview tab, as in editors. A click opens the file in place of the last file this page opened
+  // with a click; clicking the same file again within PREVIEW_KEEP_MS keeps its tab. A file already open is revealed
+  // where it is, and its tab is never replaced (the column replaces only for new content).
+  const preview = useRef<{ tabId?: TabId | undefined; address?: string | undefined; at: number }>({ at: 0 })
   const onOpen = useCallback((address: string): void => {
-    if (panel.isFloating) tab.actions.openResource(address)
+    const last = preview.current
+    const now = Date.now()
+    if (last.address === address && now - last.at < PREVIEW_KEEP_MS) {
+      preview.current = { at: 0 }
+      return
+    }
+    const before = new Set(openTabIds?.() ?? [])
+    const replaceTab = last.tabId !== undefined && before.has(last.tabId) && openReplacing !== undefined ? last.tabId : undefined
     // LOCAL PATCH: like an editor beside an explorer, the file opens in the other pane.
-    else tab.actions.openResource(address, { paneId: editorPane?.(panel.id) ?? panel.id })
-  }, [tab.actions, panel.id, panel.isFloating, editorPane])
+    const paneId = panel.isFloating ? undefined : editorPane?.(panel.id) ?? panel.id
+    if (replaceTab !== undefined) openReplacing?.(address, replaceTab, paneId)
+    else if (paneId === undefined) tab.actions.openResource(address)
+    else tab.actions.openResource(address, { paneId })
+    preview.current = { tabId: replaceTab, address, at: now }
+    // The new tab lands once the replaced one has cleaned up; a reveal adds none and keeps the current preview.
+    const settle = (): void => {
+      if (preview.current.at !== now) return
+      const added = (openTabIds?.() ?? []).find(id => !before.has(id))
+      if (added !== undefined) preview.current = { ...preview.current, tabId: added }
+    }
+    setTimeout(settle, 0)
+    setTimeout(settle, 250)
+  }, [tab.actions, panel.id, panel.isFloating, editorPane, openTabIds, openReplacing])
   useEffect(
     () => tab.actions.bindCommands({ refresh: () => { refresh(panel.id) } }),
     [tab.actions, panel.id, refresh],

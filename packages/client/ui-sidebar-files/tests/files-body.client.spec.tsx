@@ -591,6 +591,40 @@ describe('FilesBody', () => {
     expect(names(view.container)).not.toContain(`${ROOT}/src/a.ts`)
   })
 
+  it('keeps one preview tab: a click replaces the last clicked file, a second click on a file keeps it (LOCAL PATCH)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+    try {
+      const tabs: TabId[] = [TAB]
+      const openReplacing = vi.fn((_address: string, replaced: TabId) => { tabs.splice(tabs.indexOf(replaced), 1, 'tab-r' as TabId) })
+      const { view, script, tabActions } = mountBody(ROOT, { preview: { openTabIds: () => [...tabs], openReplacing } })
+      tabActions.openResource.mockImplementation(() => { tabs.push(`tab-${tabs.length + 1}` as TabId) })
+      await act(() => script.watches.ready(ROOT))
+      await act(() => script.settle({ ok: true, value: { entries: [{ name: 'README.md', type: 'file', size: 1 }, { name: 'NOTES.md', type: 'file', size: 1 }], truncated: false } }))
+      const click = (name: string): void => {
+        fireEvent.click(within(view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/${name}"]`)!).getByRole('button', { name }))
+      }
+      const at = (name: string): string => fileAddressFor(SESSION, ROOT, `${ROOT}/${name}`)
+      // The first click opens a new tab, which becomes the preview tab.
+      click('README.md')
+      expect(tabActions.openResource).toHaveBeenCalledExactlyOnceWith(at('README.md'), { paneId: PANE })
+      act(() => { vi.advanceTimersByTime(1000) })
+      // The next file replaces it.
+      click('NOTES.md')
+      expect(openReplacing).toHaveBeenCalledExactlyOnceWith(at('NOTES.md'), 'tab-2', PANE)
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(tabs).toEqual([TAB, 'tab-r'])
+      // A second click on the same file within the keep window keeps its tab: nothing opens, and the next file gets a new tab.
+      click('README.md')
+      act(() => { vi.advanceTimersByTime(100) })
+      click('README.md')
+      expect(openReplacing).toHaveBeenCalledTimes(2)
+      act(() => { vi.advanceTimersByTime(1000) })
+      click('NOTES.md')
+      expect(openReplacing).toHaveBeenCalledTimes(2)
+      expect(tabActions.openResource).toHaveBeenLastCalledWith(at('NOTES.md'), { paneId: PANE })
+    } finally { vi.useRealTimers() }
+  })
+
   it.each([false, true])('opens a file without replacing the page (floating: %s)', async (isFloating) => {
     const { view, script, tabActions, instance } = mountBody(ROOT, { isFloating })
     await act(() => script.watches.ready(ROOT))

@@ -34,6 +34,9 @@ separately tested).
 **4. Files pane opens files beside it, always on** (`ui-sidebar-files`, `ui-sidebar-right`)
 - Clicking a file in a docked Files pane opens it in the other docked pane (splitting once if there is none), instead of in the
   narrow Files pane itself. Covered by a new test in `ui-sidebar-files/tests/apply.client.spec.ts`.
+- Preview tab, as in editors: a click opens the file in place of the last file the Files pane opened with a click; clicking
+  the same file twice within half a second keeps its tab. A file already open is revealed, never replaced. The viewers are
+  read-only, so a replaced tab holds no unsaved work. Covered by a test in `ui-sidebar-files/tests/files-body.client.spec.tsx`.
 
 ## How it was checked
 
