@@ -119,6 +119,12 @@ export function createList(remote: WorkspaceFilesListRemote): ListWorkspaceDirec
 /** The tree's injected business face, as the navigator receives it. */
 export interface FilesInjected {
   /**
+   * LOCAL PATCH. The pane a docked files page opens files in: the column's other
+   * docked pane, split off to the right on first use; `undefined` keeps the file
+   * in the files page's own pane (no room to split, or the face has no sidebar).
+   */
+  readonly editorPane?: (paneId: PaneId) => PaneId | undefined
+  /**
    * Register a navigator mounted for one tab in one pane, until the returned
    * release. A pane's records — the store's tree, the scroll offset, the file
    * revealed last — last while a navigator is registered there or an open tab,

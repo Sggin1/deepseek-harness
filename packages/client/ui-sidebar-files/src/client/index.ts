@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { FILES_ID, FILES_KIND, filesDefinition } from './definition.tsx'
 import { canOpenOf, createList, createWatch, filesFace, type FilesInjected } from './face.ts'
@@ -131,7 +131,11 @@ export function apply(ctx: ClientContext): void {
       const instance = handle.create(scopeKey)
       if (scopeKey === undefined) return instance
       const sessionId = scopeKey as SessionId
-      faces.set(instance.actions, face(sessionId, instance, place(sessionId)))
+      // LOCAL PATCH: a docked files page opens files in the other docked pane, splitting one off when alone.
+      // The face's own methods place the face object itself, so it gains the field in place, not as a copy.
+      const editorPane = (paneId: PaneId): PaneId | undefined =>
+        ctx.sidebarRight.otherDockPane(paneId) ?? ctx.sidebarRight.split(paneId)
+      faces.set(instance.actions, Object.assign(face(sessionId, instance, place(sessionId)), { editorPane }))
       return instance
     },
   }

@@ -77,6 +77,7 @@ async function boot() {
     tabDomain: { occurrence: vi.fn(() => ({ navigation: source })) },
     commandTarget: vi.fn(), openTabFromTarget: vi.fn(),
     isExpanded: vi.fn(() => true), toggleExpanded: vi.fn(),
+    otherDockPane: vi.fn((): PaneId | undefined => undefined), split: vi.fn((): PaneId | undefined => undefined),
   }
   const commands: ShortcutCommand[] = []
   ctx.provide('shortcuts', { register: (command: ShortcutCommand) => {
@@ -103,6 +104,23 @@ function run(h: Awaited<ReturnType<typeof boot>>, target: object): void {
 }
 
 describe('ui-sidebar-files apply', () => {
+  it('opens a docked files page\'s files in the other pane, splitting one off when alone (LOCAL PATCH)', async () => {
+    const h = await boot()
+    try {
+      const page = h.registered.find(entry => entry.name === 'sidebar.right.pane.tab')!
+      const face = page.inject!(SESSION, page.store!.create(SESSION).actions) as FilesInjected
+      const editor = 'pane-2' as PaneId
+      h.sidebar.otherDockPane.mockReturnValueOnce(editor)
+      expect(face.editorPane?.(PANE)).toBe(editor)
+      expect(h.sidebar.split).not.toHaveBeenCalled()
+      h.sidebar.split.mockReturnValueOnce(editor)
+      expect(face.editorPane?.(PANE)).toBe(editor)
+      expect(h.sidebar.split).toHaveBeenCalledWith(PANE)
+      // No room to split: the caller keeps the file in its own pane.
+      expect(face.editorPane?.(PANE)).toBeUndefined()
+    } finally { await h.fiber.dispose() }
+  })
+
   it('opens files for the command target and refuses without a selected Session', async () => {
     const h = await boot()
     try {

@@ -311,6 +311,13 @@ export interface ISidebarRight {
    */
   split(paneId?: PaneId): PaneId | undefined
   /**
+   * LOCAL PATCH. The other docked pane of the on-screen Session, when the
+   * column holds two: where a files page opens what it is clicked on.
+   * @param paneId - a docked pane.
+   * @returns the other docked pane's id, or `undefined` when `paneId` is not docked or stands alone.
+   */
+  otherDockPane?(paneId: PaneId): PaneId | undefined
+  /**
    * Take a docked tab out into a floating panel. Recorded.
    * @param tabId - the tab; one that is missing or already floating is left alone.
    * @param rect - the panel's rectangle; defaults to the cascade from the last panel.
@@ -813,6 +820,13 @@ export class SidebarRightController implements ISidebarRight {
    * @param paneId - the pane to split; defaults to the active docked pane.
    * @returns the new pane's id, or `undefined` when nothing was split.
    */
+  otherDockPane(paneId: PaneId): PaneId | undefined {
+    const layout = this.mountedSurface()?.layout
+    if (layout === undefined) return undefined
+    const ids = dockPaneIds(layout)
+    return ids.includes(paneId) ? ids.find(id => id !== paneId) : undefined
+  }
+
   split(paneId?: PaneId): PaneId | undefined {
     const { sessionId, actions } = this.require()
     const layout = this.mountedSurface()?.layout

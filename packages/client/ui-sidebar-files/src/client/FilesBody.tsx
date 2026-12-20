@@ -4,7 +4,8 @@
  * Its header spans the page: the workspace root's path, the tree's reload,
  * the search-bar toggle, and the directory actions. The pane's navigator fills the page below it and
  * stays shown, so the page draws no navigator toggle; picking a file leaves this page as
- * it is and opens the file where the right Sidebar places it by default
+ * it is and opens the file in the column's other docked pane, splitting one off when
+ * this pane stands alone (LOCAL PATCH)
  * (`FileNavigator`).
  */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
@@ -41,14 +42,15 @@ export type FilesBodyProps =
 export function FilesBody(props: FilesBodyProps): ReactNode {
   const {
     useTabInfo, sessionId, useSessions, useStore, actions, refresh, focus, placeBeside, reveal,
-    setAutoRefresh, renderSlot, renderFactorySlot, t, useContextMenu,
+    setAutoRefresh, renderSlot, renderFactorySlot, t, useContextMenu, editorPane,
   } = props
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
   const onOpen = useCallback((address: string): void => {
     if (panel.isFloating) tab.actions.openResource(address)
-    else tab.actions.openResource(address, { paneId: panel.id })
-  }, [tab.actions, panel.id, panel.isFloating])
+    // LOCAL PATCH: like an editor beside an explorer, the file opens in the other pane.
+    else tab.actions.openResource(address, { paneId: editorPane?.(panel.id) ?? panel.id })
+  }, [tab.actions, panel.id, panel.isFloating, editorPane])
   useEffect(
     () => tab.actions.bindCommands({ refresh: () => { refresh(panel.id) } }),
     [tab.actions, panel.id, refresh],
